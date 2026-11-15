@@ -76,6 +76,7 @@ for (const width of [1440, 390]) {
       await expect.poll(() => held.length).toBeGreaterThan(0);
       await expect(page.getByRole("status")).toContainText("Loading data");
       await expect(page.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
+      if (width === 390 && flow.path === "/inventory") await page.getByRole("button", { name: "More actions", exact: true }).click();
       await expect(page.getByRole("button", { name: "Export CSV", exact: true })).toBeDisabled();
       mode = "pass"; await release();
       await expect(readAlert).toHaveCount(0);

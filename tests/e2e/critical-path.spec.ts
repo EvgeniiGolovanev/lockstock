@@ -10,6 +10,11 @@ const draftPoId = "66666666-6666-4666-8666-666666666666";
 const sentPoId = "77777777-7777-4777-8777-777777777777";
 const poLineId = "88888888-8888-4888-8888-888888888888";
 
+async function revealMobileNavigation(page: Page) {
+  const toggle = page.getByRole("button", { name: /^(Open menu|Ouvrir le menu)$/ });
+  if (await toggle.isVisible()) await toggle.click();
+}
+
 type BillingSummary = {
   plan: string;
   status: string;
@@ -436,6 +441,7 @@ test("contact page restores a saved locale without pre-hydration document mutati
 
 test("landing page renders French copy from message keys after a locale switch", async ({ page }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" });
+  await revealMobileNavigation(page);
   await page.getByRole("button", { name: "FR", exact: true }).click();
 
   await expect(page.locator("html")).toHaveAttribute("lang", "fr");
@@ -507,6 +513,7 @@ test("short desktop navigation keeps lower sections clear of account actions", a
     expect(bounds!.y).toBeGreaterThanOrEqual(0);
     expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(720);
   }
+  await revealMobileNavigation(page);
   await page.getByRole("button", { name: "FR", exact: true }).click();
   await expect(page.getByRole("link", { name: "Réapprovisionnement", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "EN", exact: true }).click();
@@ -635,6 +642,103 @@ test("stock movement creation works and rejects read-only workspaces", async ({ 
   expect(state.stockMovementPosts).toBe(2);
 });
 
+test("mobile inventory prioritizes stock cards and preserves filters and navigation", async ({ page }) => {
+  const state = baseAppState();
+  state.materials[0].min_stock = 30;
+  state.materials[0].balances = [
+    { location_id: locationId, quantity: 25, location: { code: "MAIN", name: "Main Warehouse" } },
+    { location_id: "site", quantity: 1, location: { code: "SITE", name: "Site" } }
+  ];
+  await seedSignedInPage(page); await installAppRoutes(page, state);
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto("/inventory");
+  await expect(page.getByRole("navigation", { name: "LockStock" })).toBeHidden();
+  const row = page.locator("tbody tr").first();
+  await expect(row).toContainText("Masonry Cement");
+  const quantity = row.getByRole("cell", { name: /25 BAG$/ });
+  await expect(quantity).toBeVisible();
+  const bounds = await quantity.boundingBox();
+  expect(bounds!.x).toBeGreaterThanOrEqual(0); expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
+  expect(bounds!.y + bounds!.height).toBeLessThan(780);
+  expect((await page.locator(".shell-nav").boundingBox())!.height).toBeLessThan(80);
+  await expect(page.getByText("Manage your stock and track inventory levels.", { exact: true })).toBeHidden();
+  await expect(row.getByText("Low Stock", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Next", exact: true })).toHaveCount(0);
+  await page.screenshot({ path: "output/playwright/audit-next-inventory-mobile.png", fullPage: true });
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await page.getByRole("combobox", { name: "Sort inventory by", exact: true }).selectOption("quantity");
+  await expect(page.locator("tbody tr").first()).toContainText("1 BAG");
+  await page.getByRole("button", { name: "Ascending", exact: true }).click();
+  await expect(page.locator("tbody tr").first()).toContainText("25 BAG");
+  await page.getByRole("combobox", { name: "Inventory status", exact: true }).selectOption("out-of-stock");
+  await expect(page.getByText("No inventory items match these filters.")).toBeVisible();
+  await page.getByRole("button", { name: "Reset filters", exact: true }).click();
+  await expect(page.locator("tbody tr")).toHaveCount(2);
+  await page.getByRole("checkbox", { name: "Additional columns", exact: true }).check();
+  await expect(page.getByRole("button", { name: "Export CSV", exact: true })).toBeHidden();
+  await page.getByRole("button", { name: "More actions", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Export CSV", exact: true })).toBeVisible();
+  await page.getByRole("checkbox", { name: "Additional columns", exact: true }).focus();
+  for (let index = 0; index < 16; index++) {
+    await page.keyboard.press("Tab");
+    const focus = await page.evaluate(() => {
+      const active = document.activeElement as HTMLElement;
+      if (!active.closest("main")) return null;
+      const rect = active.getBoundingClientRect();
+      return { inHeader: !!active.closest("thead"), width: rect.width, height: rect.height };
+    });
+    if (focus) { expect(focus.inHeader).toBe(false); expect(focus.width).toBeGreaterThan(2); expect(focus.height).toBeGreaterThan(2); }
+  }
+  await revealMobileNavigation(page);
+  await expect(page.getByRole("navigation", { name: "LockStock" }).getByRole("link")).toHaveCount(9);
+  await revealMobileNavigation(page);
+  await page.getByRole("button", { name: "FR", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Ouvrir le menu", exact: true })).toBeFocused();
+  await expect(page.getByText("25 BAG", { exact: true })).toBeVisible();
+  await page.screenshot({ path: "output/playwright/audit-next-inventory-fr-mobile.png", fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+});
+
+test("order numbers open accessible details and mixed-unit progress uses lines", async ({ page }) => {
+  const state = baseAppState();
+  const po = state.purchaseOrders[1]; po.status = "partial";
+  po.lines = [
+    { id: "piece", material_id: materialId, quantity_ordered: 1, quantity_received: 1, unit_price: 10 },
+    { id: "bulk", material_id: materialId, quantity_ordered: 1000, quantity_received: 10, unit_price: 2 }
+  ];
+  await seedSignedInPage(page); await installAppRoutes(page, state);
+  await page.goto("/purchase-orders");
+  const row = page.getByRole("row").filter({ hasText: po.po_number });
+  await expect(row).toContainText("1 / 2 lines complete"); await expect(row).toContainText("1 partially received");
+  const open = row.getByRole("button", { name: `Open purchase order ${po.po_number}`, exact: true });
+  await open.focus(); await page.keyboard.press("Enter");
+  const details = page.getByRole("dialog", { name: `Purchase order ${po.po_number}`, exact: true });
+  await expect(details.getByRole("button", { name: "Close", exact: true })).toBeFocused();
+  expect((await details.locator(".modal-card").boundingBox())!.width).toBeGreaterThan(800);
+  await page.screenshot({ path: "output/playwright/audit-next-order-details.png", fullPage: true });
+  await page.keyboard.press("Escape"); await expect(open).toBeFocused();
+  await open.click(); await details.getByRole("button", { name: "Receive", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Receive purchase order" }).getByRole("combobox", { name: "Line", exact: true })).toHaveValue("bulk");
+  await expect(page.getByRole("dialog", { name: "Receive purchase order" }).getByRole("combobox", { name: "Purchase Order", exact: true })).toBeFocused();
+  await page.getByRole("dialog", { name: "Receive purchase order" }).getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(open).toBeFocused();
+});
+
+test("long order details keep rejected status feedback visible on mobile", async ({ page }) => {
+  const state = baseAppState();
+  const po = state.purchaseOrders[0];
+  po.lines = Array.from({ length: 24 }, (_, index) => ({ id: `line-${index}`, material_id: materialId, quantity_ordered: 2, quantity_received: 0, unit_price: 1 }));
+  await seedSignedInPage(page); await installAppRoutes(page, state);
+  await page.route(`**/api/purchase-orders/${po.id}/status`, route => route.fulfill({ status: 403, json: { error: "Denied" } }));
+  await page.setViewportSize({ width: 390, height: 900 }); await page.goto("/purchase-orders");
+  await page.getByRole("button", { name: `Open purchase order ${po.po_number}`, exact: true }).click();
+  const details = page.getByRole("dialog", { name: `Purchase order ${po.po_number}`, exact: true });
+  await details.getByRole("button", { name: "Mark Sent", exact: true }).click();
+  await expect(details.getByRole("alert")).toHaveText("You do not have permission to perform this action.");
+  await expect(details.getByRole("alert")).toBeInViewport();
+});
+
 test("replenishment has the shared workflow guide and localized gallery diagram", async ({ page }) => {
   await seedSignedInPage(page);
   await installAppRoutes(page, baseAppState());
@@ -652,6 +756,7 @@ test("replenishment has the shared workflow guide and localized gallery diagram"
   await guide.getByRole("button", { name: "Close", exact: true }).click();
   await page.goto("/workflows");
   await expect(page.getByRole("heading", { name: "Replenishment workflow", exact: true })).toBeVisible();
+  await revealMobileNavigation(page);
   await page.getByRole("button", { name: "FR", exact: true }).click();
   await expect(page.getByRole("img", { name: "Workflow de réapprovisionnement", exact: true })).toHaveAttribute("src", "/workflows/replenishment-workflow-fr.svg");
   await page.setViewportSize({ width: 375, height: 900 });
@@ -885,6 +990,7 @@ test("Industrial Command keeps public and working screens within the viewport", 
     }
   }
   await page.goto("/inventory", { waitUntil: "networkidle" });
+  await revealMobileNavigation(page);
   await page.getByRole("button", { name: "FR", exact: true }).click();
   const frenchNav = page.getByRole("navigation", { name: "LockStock", exact: true });
   await expect(frenchNav.getByRole("link", { name: "Réapprovisionnement", exact: true })).toHaveAttribute("href", "/replenishment");

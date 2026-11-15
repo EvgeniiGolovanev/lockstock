@@ -11,6 +11,17 @@ import { AppSidebar } from "@/components/app-sidebar";
 afterEach(() => { cleanup(); locale.value = "en"; window.localStorage.clear(); });
 const routes = ["inventory", "materials", "stock-movements", "locations", "vendors", "purchase-orders", "replenishment", "members", "workflows"];
 describe("shared app navigation", () => {
+  it("opens the mobile menu, closes it with Escape and retains desktop collapse preference", () => {
+    render(<AppSidebar pathname="/inventory" signedIn onSignOut={vi.fn()} />);
+    const menu = screen.getByRole("button", { name: "Open menu" });
+    expect(menu).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(menu);
+    expect(document.querySelector('.shell-nav')).toHaveAttribute("data-mobile-open", "true");
+    fireEvent.keyDown(screen.getByRole("navigation", { name: "LockStock" }), { key: "Escape" });
+    expect(menu).toHaveAttribute("aria-expanded", "false");
+    expect(menu).toHaveFocus();
+    expect(localStorage.getItem("lockstock.sidebar.collapsed")).toBeNull();
+  });
   it("groups routes and remembers logo collapse across page mounts", () => {
     const props = { pathname: "/inventory", signedIn: true, onSignOut: vi.fn() };
     const { unmount } = render(<AppSidebar {...props} />);

@@ -4,6 +4,9 @@ export const DEFAULT_LOCALE: Locale = "en";
 export const LANGUAGE_STORAGE_KEY = "lockstock.locale";
 
 type MessageParams = {
+  "workbench.po.completedLines": { complete: string; total: string };
+  "workbench.po.partialLines": { count: string };
+  "workbench.po.openDetails": { number: string };
   "workbench.po.remainingQuantity": { quantity: string; unit: string };
   "workbench.auth.activeMembership": { name: string; role: string };
   "workbench.group.personalName": { name: string };
@@ -283,6 +286,30 @@ const MESSAGES = {
   "workbench.supplier.confirm": { en: "Confirm", fr: "Confirmer" },
   "workbench.snapshot.totalMaterials": { en: "Unique materials", fr: "Articles distincts" },
   "workbench.snapshot.scope": { en: "Summary of this material page, before status and location filters. Status uses total company stock; quantities are shown per location.", fr: "Synthèse des articles de cette page, avant les filtres de statut et d'emplacement. Le statut dépend du stock total de l'entreprise ; les quantités sont affichées par emplacement." },
+  "workbench.snapshot.additionalColumns": { en: "Additional columns", fr: "Colonnes supplémentaires" },
+  "workbench.snapshot.mobileScope": { en: "Company stock · materials on this page", fr: "Stock de l’entreprise · articles de cette page" },
+  "workbench.snapshot.filters": { en: "Filters", fr: "Filtres" },
+  "workbench.snapshot.sort": { en: "Sort inventory by", fr: "Trier le stock par" },
+  "workbench.snapshot.ascending": { en: "Ascending", fr: "Croissant" },
+  "workbench.snapshot.descending": { en: "Descending", fr: "Décroissant" },
+  "workbench.snapshot.moreActions": { en: "More actions", fr: "Autres actions" },
+  "workbench.table.resetFilters": { en: "Reset filters", fr: "Réinitialiser les filtres" },
+  "workbench.po.completedLines": {
+    en: ({ complete, total }: MessageParams["workbench.po.completedLines"]) => `${complete} / ${total} lines complete`,
+    fr: ({ complete, total }: MessageParams["workbench.po.completedLines"]) => `${complete} / ${total} lignes reçues intégralement`
+  },
+  "workbench.po.partialLines": {
+    en: ({ count }: MessageParams["workbench.po.partialLines"]) => `${count} partially received`,
+    fr: ({ count }: MessageParams["workbench.po.partialLines"]) => `${count} reçue(s) partiellement`
+  },
+  "workbench.po.openDetails": {
+    en: ({ number }: MessageParams["workbench.po.openDetails"]) => `Open purchase order ${number}`,
+    fr: ({ number }: MessageParams["workbench.po.openDetails"]) => `Ouvrir la commande ${number}`
+  },
+  "workbench.po.lineProgress": { en: "Received lines", fr: "Lignes reçues" },
+  "workbench.po.lineProgressCsv": { en: "Completed lines (%)", fr: "Lignes reçues intégralement (%)" },
+  "workbench.po.overdue": { en: "Overdue", fr: "En retard" },
+  "workbench.po.summaryScope": { en: "Total orders matches the filters across all pages. Open/received counts and value cover this page; value includes cancelled orders.", fr: "Le total correspond aux filtres sur toutes les pages. Les nombres de commandes ouvertes/reçues et la valeur concernent cette page ; la valeur inclut les commandes annulées." },
   "workbench.snapshot.companyStatus": { en: "Company stock status", fr: "Statut du stock entreprise" },
   "workbench.snapshot.locationQuantity": { en: "Quantity at location", fr: "Quantité à l'emplacement" },
   "workbench.location.alertScope": { en: "Alert counts refer to materials below their company-wide minimum at each material's primary location. They are not warehouse-specific reorder thresholds.", fr: "Les alertes concernent les articles sous leur seuil global, rattachés à leur emplacement principal. Ce ne sont pas des seuils de réapprovisionnement par dépôt." },
@@ -408,7 +435,7 @@ const MESSAGES = {
   "workbench.po.line": { en: "line", fr: "ligne" },
   "workbench.po.linesPlural": { en: "lines", fr: "lignes" },
   "workbench.po.actions": { en: "Actions", fr: "Actions" },
-  "workbench.po.doubleClickDetails": { en: "Double-click to view all line items", fr: "Double-cliquez pour voir toutes les lignes" },
+  "workbench.po.doubleClickDetails": { en: "Open the order using its number", fr: "Ouvrez la commande en cliquant sur son numéro" },
   "workbench.po.receivedOn": {
     en: ({ date }: MessageParams["workbench.po.receivedOn"]) => `Received ${date}`,
     fr: ({ date }: MessageParams["workbench.po.receivedOn"]) => `Recue le ${date}`

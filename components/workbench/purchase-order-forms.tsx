@@ -4,7 +4,7 @@ import { DateInput } from "@/components/date-input";
 
 import { NumberInput } from "@/components/number-input";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useLanguage } from "@/components/language-provider";
 import poStyles from "./purchase-order-shared.module.css";
@@ -105,6 +105,13 @@ export function WorkbenchPurchaseOrderForms({
   const [poSupplierId, setPoSupplierId] = useState("");
   const [poCurrency, setPoCurrency] = useState<PurchaseOrderCurrency>("EUR");
   const [poExpectedAt, setPoExpectedAt] = useState("");
+  const receiveDialogRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!showPoReceiveForm) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    receiveDialogRef.current?.querySelector<HTMLElement>("select, input, button")?.focus();
+    return () => { if (previous?.isConnected) previous.focus(); };
+  }, [showPoReceiveForm]);
   const [poDateValid, setPoDateValid] = useState(true);
   const [poNotes, setPoNotes] = useState("");
   const [poMaterialId, setPoMaterialId] = useState("");
@@ -474,7 +481,7 @@ export function WorkbenchPurchaseOrderForms({
       ) : null}
 
       {showPoReceiveForm && canReceivePurchaseOrders ? (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={t("workbench.po.receiveDialogAria")} aria-describedby={receiveError ? "po-receive-error" : undefined}>
+        <div ref={receiveDialogRef} className="modal-backdrop" role="dialog" aria-modal="true" aria-label={t("workbench.po.receiveDialogAria")} aria-describedby={receiveError ? "po-receive-error" : undefined}>
           <div className={`modal-card ${poStyles.modalCard}`}>
             <div className={`title-row ${poStyles.modalHead}`}>
               <h4>{t("workbench.po.receiveTitle")}</h4>
