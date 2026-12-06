@@ -85,7 +85,7 @@ it("ignores a delayed failure after switching workspace instead of clearing the 
   expect(screen.getAllByText("b-New").length).toBeGreaterThan(0);
 });
 
-it("shows loading and read errors, retains rows as stale, and retries the current search without writes", async () => {
+it("keeps loading quiet, shows read errors, and retries the current search without writes", async () => {
   let fail = true;
   const test = setup("/materials", "/api/materials?", material, url => {
     if (url.includes("q=Failed") && fail) return Promise.reject(new Error("Internal database details must not appear"));
@@ -93,7 +93,9 @@ it("shows loading and read errors, retains rows as stale, and retries the curren
   await screen.findAllByText("a-Initial");
   fireEvent.change(screen.getByPlaceholderText("Search by name or SKU..."), { target: { value: "Old" } });
   await waitFor(() => expect(test.pending()).toBe(true));
-  expect(screen.getByRole("status")).toHaveTextContent("Loading data");
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  expect(test.view.container.querySelector('[aria-busy="true"]')).toBeInTheDocument();
+  expect(screen.queryByText(/Displayed data has not been refreshed/)).not.toBeInTheDocument();
   expect(screen.queryByText("No materials match these filters.")).not.toBeInTheDocument();
   fireEvent.change(screen.getByPlaceholderText("Search by name or SKU..."), { target: { value: "Failed" } });
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not load data");
