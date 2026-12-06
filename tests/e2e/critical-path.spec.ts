@@ -793,6 +793,52 @@ test("date fields keep dd-mmm-yyyy while purchase orders submit ISO dates", asyn
   await expect(dialog).toBeHidden();
 });
 
+for (const width of [1440, 390]) {
+  test(`inventory loading keeps the section in place at ${width}px and preserves error recovery`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await seedSignedInPage(page);
+    await installAppRoutes(page, baseAppState());
+    let releaseRead = () => {};
+    let gate = new Promise<void>(resolve => { releaseRead = resolve; });
+    let pause = true;
+    let fail = false;
+    await page.route("**/api/materials?*", async route => {
+      if (pause) await gate;
+      if (fail) return route.fulfill({ status: 503, json: { error: "Temporary read failure" } });
+      await route.fallback();
+    });
+    await page.goto("/inventory");
+    const summary = page.getByRole("heading", { name: "Inventory status", exact: true });
+    const busy = page.locator('[aria-busy="true"]').filter({ has: summary });
+    await expect(busy).toBeVisible();
+    await expect(page.getByText("Loading data…", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Displayed data has not been refreshed.", { exact: true })).toHaveCount(0);
+    const initialTop = (await summary.boundingBox())!.y;
+    pause = false; releaseRead();
+    await expect(busy).toHaveCount(0);
+    expect(Math.abs((await summary.boundingBox())!.y - initialTop)).toBeLessThan(1);
+
+    gate = new Promise<void>(resolve => { releaseRead = resolve; }); pause = true;
+    const search = page.getByRole("textbox", { name: "Search by name or SKU...", exact: true });
+    await search.fill("cement");
+    await expect(busy).toBeVisible();
+    await expect(page.getByText("Displayed data has not been refreshed.", { exact: true })).toHaveCount(0);
+    expect(Math.abs((await summary.boundingBox())!.y - initialTop)).toBeLessThan(1);
+    pause = false; releaseRead();
+    await expect(busy).toHaveCount(0);
+    expect(Math.abs((await summary.boundingBox())!.y - initialTop)).toBeLessThan(1);
+
+    fail = true;
+    await search.fill("steel");
+    const error = page.getByRole("alert").filter({ hasText: "Could not load data" });
+    await expect(error).toBeVisible();
+    await expect(error).toContainText("Displayed data has not been refreshed.");
+    fail = false;
+    await error.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(error).toHaveCount(0);
+  });
+}
+
 test("audit fixes keep company stock status consistent across split balances", async ({ page }) => {
   const state = baseAppState();
   state.materials[0].balances = [

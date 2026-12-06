@@ -21,8 +21,13 @@ it.each([
   settings.locale = locale;
   const onRetry = vi.fn();
   const view = render(<ListReadBoundary state={{ phase: "loading", hasData: false }} enabled onRetry={onRetry}><WorkbenchMaterialsSection {...props} /></ListReadBoundary>);
-  expect(screen.getByRole("status")).toHaveTextContent(loading);
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  expect(screen.queryByText(new RegExp(loading))).not.toBeInTheDocument();
   expect(screen.queryByText(empty)).not.toBeInTheDocument();
+  expect(view.container.querySelector('[aria-busy="true"]')).toBeInTheDocument();
+  view.rerender(<ListReadBoundary state={{ phase: "loading", hasData: true }} enabled onRetry={onRetry}><WorkbenchMaterialsSection {...props} /></ListReadBoundary>);
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Displayed data has not been refreshed|Les données affichées/)).not.toBeInTheDocument();
   expect(view.container.querySelector('[aria-busy="true"]')).toBeInTheDocument();
   view.rerender(<ListReadBoundary state={{ phase: "error", hasData: true }} enabled onRetry={onRetry}><WorkbenchMaterialsSection {...props} /></ListReadBoundary>);
   expect(screen.getByRole("alert")).toHaveTextContent(error);
