@@ -852,7 +852,7 @@ h1, h2, h3 { color: var(--ls-text); letter-spacing: -.025em; }
 .locale-switcher-btn { min-height: 1.9rem; background: transparent; color: var(--ls-text-muted); font-size: .75rem; font-weight: 650; border-color: transparent; border-radius: 2px; }
 .locale-switcher-btn-active { background: var(--ls-primary); color: #fff; border-color: var(--ls-primary); }
 .locale-switcher-btn:hover:not(:disabled) { color: #fff; }
-@media(min-width:981px) { main:has(.shell-nav[data-collapsed="true"]) { padding-left: 6rem; } }
+@media(min-width:981px) { html[data-sidebar-collapsed="true"] main:has(.shell-nav) { padding-left: 6rem; } }
 @media(max-width:980px) { main:has(.shell-nav) { padding: 0 1rem 2rem; } }
 @media(max-width:768px) {
  .card { padding: .85rem; }

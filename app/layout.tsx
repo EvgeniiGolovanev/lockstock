@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { LanguageProvider } from "@/components/language-provider";
+import { SIDEBAR_PREFERENCE_SCRIPT } from "@/lib/ui/sidebar-preference";
 
 export const metadata: Metadata = {
   title: "LockStock",
@@ -16,7 +17,10 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script id="sidebar-preference" dangerouslySetInnerHTML={{ __html: SIDEBAR_PREFERENCE_SCRIPT }} />
+      </head>
       <body>
         <LanguageProvider>
           {children}

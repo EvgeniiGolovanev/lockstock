@@ -793,6 +793,51 @@ test("date fields keep dd-mmm-yyyy while purchase orders submit ISO dates", asyn
   await expect(dialog).toBeHidden();
 });
 
+for (const collapsed of [true, false]) {
+  test(`sidebar restores ${collapsed ? "collapsed" : "expanded"} layout before hydration and after reload`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await seedSignedInPage(page);
+    await installAppRoutes(page, baseAppState());
+    await page.addInitScript(value => {
+      if (localStorage.getItem("lockstock.sidebar.collapsed") === null) localStorage.setItem("lockstock.sidebar.collapsed", String(value));
+    }, collapsed);
+    const hydrationErrors: string[] = [];
+    page.on("console", event => {
+      if (event.type() === "error" && /hydration|didn't match|server rendered HTML/i.test(event.text())) hydrationErrors.push(event.text());
+    });
+    let releaseScripts = () => {};
+    let scripts = new Promise<void>(resolve => { releaseScripts = resolve; });
+    await page.route("**/_next/**/*.js*", async route => { await scripts; await route.continue(); });
+    const sidebar = page.locator(".shell-nav");
+    const checkLayout = async (value: boolean) => {
+      await expect(sidebar).toHaveCSS("width", value ? "72px" : "256px");
+      await expect(page.locator("main")).toHaveCSS("padding-left", value ? "96px" : "280px");
+    };
+    await page.goto("/inventory", { waitUntil: "commit" });
+    await checkLayout(collapsed);
+    releaseScripts();
+    await expect(page.locator("tbody tr")).toHaveCount(1);
+    const toggle = page.getByRole("button", { name: collapsed ? "Expand navigation" : "Collapse navigation", exact: true });
+    await expect(toggle).toHaveAttribute("aria-expanded", String(!collapsed));
+    await toggle.click();
+    await checkLayout(!collapsed);
+
+    scripts = new Promise<void>(resolve => { releaseScripts = resolve; });
+    await page.reload({ waitUntil: "commit" });
+    await checkLayout(!collapsed);
+    releaseScripts();
+    await expect(page.locator("tbody tr")).toHaveCount(1);
+    await expect(sidebar).toHaveAttribute("data-collapsed", String(!collapsed));
+    await page.setViewportSize({ width: 390, height: 900 });
+    const navigation = page.getByRole("navigation", { name: "LockStock", exact: true });
+    await expect(navigation).toBeHidden();
+    await page.getByRole("button", { name: "Open menu", exact: true }).click();
+    await expect(navigation.getByText("Inventory", { exact: true })).toBeVisible();
+    await expect(sidebar).toHaveCSS("width", "358px");
+    expect(hydrationErrors).toEqual([]);
+  });
+}
+
 for (const width of [1440, 390]) {
   test(`inventory loading keeps the section in place at ${width}px and preserves error recovery`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });

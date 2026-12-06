@@ -8,6 +8,7 @@ import { useLanguage } from "@/components/language-provider";
 import { NavItemIcon, type NavIcon } from "@/components/nav-item-icon";
 import { message, type StaticMessageKey } from "@/lib/i18n";
 import styles from "./app-sidebar.module.css";
+import { applySidebarCollapsed, SIDEBAR_COLLAPSED_STORAGE_KEY } from "@/lib/ui/sidebar-preference";
 
 const NAV_ITEMS: ReadonlyArray<{ href: Route; labelKey: StaticMessageKey; icon: NavIcon }> = [
   { href: "/inventory", labelKey: "workbench.nav.inventory", icon: "inventory" },
@@ -50,12 +51,16 @@ export function AppSidebar({ pathname, signedIn, isPlatformAdmin = false, busy =
     ? { groups: ["Stock", "Achats", "Espace de travail"], collapse: "Réduire la navigation", expand: "Développer la navigation" }
     : { groups: ["Stock", "Purchasing", "Workspace"], collapse: "Collapse navigation", expand: "Expand navigation" };
   useLayoutEffect(() => {
-    try { setCollapsed(window.localStorage.getItem("lockstock.sidebar.collapsed") === "true"); } catch { /* Keep navigation usable without storage. */ }
+    let saved = false;
+    try { saved = window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === "true"; } catch { /* Keep navigation usable without storage. */ }
+    applySidebarCollapsed(saved);
+    setCollapsed(saved);
   }, []);
   function toggle() {
     const next = !collapsed;
     setCollapsed(next);
-    try { window.localStorage.setItem("lockstock.sidebar.collapsed", String(next)); } catch { /* The current page can still collapse. */ }
+    applySidebarCollapsed(next);
+    try { window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, String(next)); } catch { /* The current page can still collapse. */ }
   }
   useLayoutEffect(() => {
     const nav = navigation.current;
