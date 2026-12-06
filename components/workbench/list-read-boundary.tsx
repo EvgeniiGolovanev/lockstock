@@ -14,10 +14,10 @@ export function ListReadBoundary({ state, enabled, onRetry, children }: {
   const { locale } = useLanguage();
   const ready = !enabled || state.phase === "ready";
   return <ListReady.Provider value={ready}>
-    {!ready ? <div className="card" role={state.phase === "error" ? "alert" : "status"}>
-      <p>{message(locale, state.phase === "error" ? "workbench.list.failed" : "workbench.list.loading")}</p>
+    {enabled && state.phase === "error" ? <div className="card" role="alert">
+      <p>{message(locale, "workbench.list.failed")}</p>
       {state.hasData ? <p>{message(locale, "workbench.list.stale")}</p> : null}
-      {state.phase === "error" ? <button type="button" onClick={onRetry}>{message(locale, "workbench.list.retry")}</button> : null}
+      <button type="button" onClick={onRetry}>{message(locale, "workbench.list.retry")}</button>
     </div> : null}
     <div aria-busy={enabled && state.phase === "loading"}>{children}</div>
   </ListReady.Provider>;

@@ -1,6 +1,37 @@
 import { test, expect } from "./fixtures";
 
 for (const width of [1440, 390]) {
+  test(`order details expose status feedback and read-only recovery at ${width}px`, async ({ inventory, page }) => {
+    const catalog = await inventory.catalog();
+    const po = await inventory.createPo(catalog.suppliers[0], [{ material_id: catalog.materials[0].id, quantity_ordered: 2 }]);
+    let rejectStatus = true, failReads = false, writes = 0;
+    await page.route("**/api/purchase-orders?**", async route => failReads ? route.fulfill({ status: 503, json: { error: "Read unavailable" } }) : route.continue());
+    await page.route(`**/api/purchase-orders/${po.id}/status`, async route => {
+      writes++;
+      if (rejectStatus) await route.fulfill({ status: 403, json: { error: "Denied" } });
+      else await route.continue();
+    });
+    await page.setViewportSize({ width, height: 900 }); await inventory.login(page); await page.goto("/purchase-orders");
+    await page.getByRole("button", { name: `Open purchase order ${po.po_number}`, exact: true }).click();
+    const details = page.getByRole("dialog", { name: `Purchase order ${po.po_number}`, exact: true });
+    await details.getByRole("button", { name: "Mark Sent", exact: true }).click();
+    await expect(details.getByRole("alert")).toHaveText("You do not have permission to perform this action.");
+    await expect(details.getByRole("alert")).toBeInViewport();
+    expect((await inventory.po(po.id)).status).toBe("draft");
+    rejectStatus = false; failReads = true;
+    await details.getByRole("button", { name: "Mark Sent", exact: true }).click();
+    await expect(details.getByRole("alert")).toContainText("The operation completed");
+    await expect(details.getByRole("alert")).toBeInViewport();
+    expect((await inventory.po(po.id)).status).toBe("sent");
+    await expect(details.getByRole("button", { name: "Mark Sent", exact: true })).toBeDisabled();
+    failReads = false; await details.getByRole("button", { name: "Refresh data", exact: true }).click();
+    await expect(details.getByRole("alert")).toHaveCount(0);
+    await expect(details.getByRole("button", { name: "Receive", exact: true })).toBeVisible();
+    expect(writes).toBe(2);
+  });
+}
+
+for (const width of [1440, 390]) {
   test(`purchase order feedback preserves real writes and supports read-only retry at ${width}px`, async ({ inventory, page }, testInfo) => {
     test.setTimeout(240_000);
     const { materials: [material], locations: [location], suppliers: [supplier] } = await inventory.catalog();

@@ -159,8 +159,7 @@ test("two materials, locations and vendors: adjustment → consumption → trans
       [m2.sku, "KG", a.name, "2 810"], [m2.sku, "KG", b.name, "90"]
     ]) {
       const row = page.getByRole("row").filter({ hasText: sku }).filter({ hasText: location });
-      await expect(row.getByRole("cell", { name: uom, exact: true })).toBeVisible();
-      await expect(row.getByRole("cell", { name: quantity, exact: true })).toBeVisible();
+      await expect(row.getByRole("cell", { name: `${quantity} ${uom}`, exact: true })).toBeVisible();
     }
     const response = await inventory.request.get("/api/materials", { headers: inventory.headers() });
     expect(response.status()).toBe(200);

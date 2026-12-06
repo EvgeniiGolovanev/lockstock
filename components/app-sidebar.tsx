@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import type { Route } from "next";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { useLanguage } from "@/components/language-provider";
 import { NavItemIcon, type NavIcon } from "@/components/nav-item-icon";
 import { message, type StaticMessageKey } from "@/lib/i18n";
 import styles from "./app-sidebar.module.css";
+import { applySidebarCollapsed, SIDEBAR_COLLAPSED_STORAGE_KEY } from "@/lib/ui/sidebar-preference";
 
 const NAV_ITEMS: ReadonlyArray<{ href: Route; labelKey: StaticMessageKey; icon: NavIcon }> = [
   { href: "/inventory", labelKey: "workbench.nav.inventory", icon: "inventory" },
@@ -33,16 +34,33 @@ export function AppSidebar({ pathname, signedIn, isPlatformAdmin = false, busy =
   const { locale } = useLanguage();
   const navigation = useRef<HTMLElement>(null);
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [mobile, setMobile] = useState(false);
+  const mobileToggle = useRef<HTMLButtonElement>(null);
+  const navigationId = useId();
+  const menuLabel = locale === "fr" ? (mobileOpen ? "Fermer le menu" : "Ouvrir le menu") : (mobileOpen ? "Close menu" : "Open menu");
+  useLayoutEffect(() => { setMobileOpen(false); }, [pathname]);
+  useLayoutEffect(() => {
+    const media = window.matchMedia?.("(max-width: 980px)");
+    if (!media) return;
+    const update = () => { setMobile(media.matches); setMobileOpen(false); };
+    update(); media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
   const copy = locale === "fr"
     ? { groups: ["Stock", "Achats", "Espace de travail"], collapse: "Réduire la navigation", expand: "Développer la navigation" }
     : { groups: ["Stock", "Purchasing", "Workspace"], collapse: "Collapse navigation", expand: "Expand navigation" };
   useLayoutEffect(() => {
-    try { setCollapsed(window.localStorage.getItem("lockstock.sidebar.collapsed") === "true"); } catch { /* Keep navigation usable without storage. */ }
+    let saved = false;
+    try { saved = window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === "true"; } catch { /* Keep navigation usable without storage. */ }
+    applySidebarCollapsed(saved);
+    setCollapsed(saved);
   }, []);
   function toggle() {
     const next = !collapsed;
     setCollapsed(next);
-    try { window.localStorage.setItem("lockstock.sidebar.collapsed", String(next)); } catch { /* The current page can still collapse. */ }
+    applySidebarCollapsed(next);
+    try { window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, String(next)); } catch { /* The current page can still collapse. */ }
   }
   useLayoutEffect(() => {
     const nav = navigation.current;
@@ -71,9 +89,12 @@ export function AppSidebar({ pathname, signedIn, isPlatformAdmin = false, busy =
   });
 
   return (
-    <section className={`card shell-nav ${styles.sidebar}`} data-collapsed={collapsed}>
+    <section className={`card shell-nav ${styles.sidebar}`} data-collapsed={collapsed} data-mobile-open={mobileOpen} onKeyDown={event => {
+      if (event.key === "Escape" && mobileOpen) { event.preventDefault(); setMobileOpen(false); mobileToggle.current?.focus(); }
+    }}>
       <div className={`shell-top ${styles.shell}`}>
-        <button type="button" className={styles.brand} onClick={toggle} aria-expanded={!collapsed} aria-label={collapsed ? copy.expand : copy.collapse} title={collapsed ? copy.expand : copy.collapse}>
+        <div className={styles.topRow}>
+        <button type="button" className={styles.brand} onClick={() => mobile ? setMobileOpen(!mobileOpen) : toggle()} aria-expanded={mobile ? mobileOpen : !collapsed} aria-label={mobile ? "LockStock" : collapsed ? copy.expand : copy.collapse} title={mobile ? "LockStock" : collapsed ? copy.expand : copy.collapse}>
           <svg className="brand-mark" viewBox="0 0 64 40" aria-hidden="true" focusable="false">
             <rect x="2" y="4" width="60" height="8" />
             <rect className="brand-mark-accent" x="2" y="16" width="60" height="8" />
@@ -81,7 +102,11 @@ export function AppSidebar({ pathname, signedIn, isPlatformAdmin = false, busy =
           </svg>
           <span className={styles.label}>LockStock</span>
         </button>
-        <nav ref={navigation} className={`nav-links ${styles.navigation}`} aria-label="LockStock">
+        <button ref={mobileToggle} type="button" className={styles.mobileToggle} aria-label={menuLabel} aria-expanded={mobileOpen} aria-controls={navigationId} onClick={() => setMobileOpen(!mobileOpen)}>
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7"><path d={mobileOpen ? "m6 6 12 12M6 18 18 6" : "M4 6h16M4 12h16M4 18h16"} /></svg>
+        </button>
+        </div>
+        <nav id={navigationId} ref={navigation} className={`nav-links ${styles.navigation}`} aria-label="LockStock" onClick={event => { if ((event.target as HTMLElement).closest("a")) setMobileOpen(false); }}>
           {[NAV_ITEMS.slice(0, 4), NAV_ITEMS.slice(4, 7), NAV_ITEMS.slice(7)].map((items, index) => (
             <div className={styles.group} role="group" aria-label={copy.groups[index]} key={index}>
               <div className={styles.groupTitle} aria-hidden="true">{copy.groups[index]}</div>

@@ -21,6 +21,7 @@ import { WorkbenchStockMovementsSection } from "@/components/workbench/stock-mov
 import { WorkbenchSnapshotSection } from "@/components/workbench/snapshot-section";
 import { WorkbenchSuppliersSection } from "@/components/workbench/suppliers-section";
 import { WorkflowGallery, WorkflowGuideButton } from "@/components/workflow-guide";
+import layoutStyles from "./workbench-layout.module.css";
 import { getSignedOutRedirectPath, shouldShowSignedOutPanels } from "@/lib/auth/route-guards";
 import { browserApiRequest } from "@/lib/api/browser-request";
 import { MATERIAL_CATEGORIES, getMaterialSubcategories, type MaterialCategory } from "@/lib/material-categories";
@@ -50,6 +51,7 @@ import {
   type PurchaseOrderCurrency,
   purchaseOrderOverview,
   purchaseOrderTableSummary,
+  purchaseOrderLineProgress,
   supplierOrderStats
 } from "@/lib/ui/parity-models";
 
@@ -113,6 +115,7 @@ type PurchaseOrderLine = {
 
 type PurchaseOrder = {
   id: string;
+  notes?: string | null;
   po_number: string;
   status: "draft" | "sent" | "partial" | "received" | "cancelled";
   currency: PurchaseOrderCurrency;
@@ -1766,7 +1769,7 @@ export function LockstockWorkbench() {
       supplier: summary.supplierLabel,
       status: po.status.toUpperCase(),
       lines: `${summary.lineCount} ${summary.lineCount === 1 ? "line" : "lines"}`,
-      progress: `${summary.totalReceived}/${summary.totalOrdered} (${summary.progressPercentage}%)`,
+      progress: purchaseOrderLineProgress(po).percentage,
       total: formatCurrencyAmount(summary.totalAmount, summary.currency),
       totalExport: formatCurrencyExport(summary.totalAmount, summary.currency),
       expected: formatDateLabel(po.expected_at),
@@ -1818,10 +1821,10 @@ export function LockstockWorkbench() {
   }, [supplierTotalPages]);
 
   return (
-    <main>
+    <main className={layoutStyles.workbench} data-screen={pathname}>
       <AppSidebar pathname={pathname} signedIn={Boolean(signedInAs)} isPlatformAdmin={isPlatformAdmin} busy={busy} onSignOut={handleLogout} />
 
-      <section className="card">
+      <section className={`card ${layoutStyles.pageHeader}`}>
         <div className="title-row">
           <div>
             <h1>{t(currentScreen.titleKey)}</h1>
@@ -2273,13 +2276,13 @@ export function LockstockWorkbench() {
               onExportCsv={() =>
                 exportTableCsv(
                   "purchase-orders.csv",
-                  ["PO Number", "Supplier", "Status", "Lines", "Progress", "Total", "Expected"].map((header) => csvHeader(locale, header as never)),
+                  ["PO Number", "Supplier", "Status", "Lines", "Progress", "Total", "Expected"].map((header) => header === "Progress" ? t("workbench.po.lineProgressCsv") : csvHeader(locale, header as never)),
                   purchaseOrderTableRows.map((row) => [
                     row.po.po_number,
                     row.summary.supplierLabel,
                     row.po.status,
                     row.summary.lineCount,
-                    row.summary.progressPercentage,
+                    purchaseOrderLineProgress(row.po).percentage,
                     row.summary.totalAmount,
                     row.po.expected_at
                   ])

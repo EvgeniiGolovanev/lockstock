@@ -1,5 +1,6 @@
 "use client";
 
+import { AccessibilityDialog } from "@/components/accessibility-dialog";
 import { useListReady } from "./list-read-boundary";
 
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
@@ -7,7 +8,7 @@ import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { useLanguage } from "@/components/language-provider";
 import { message, type StaticMessageKey } from "@/lib/i18n";
 import { formatDateLabel } from "@/lib/ui/formatters";
-import { formatCurrencyAmount, formatCurrencyTotals, type PurchaseOrderCurrency, type PurchaseOrderOverview, type PurchaseOrderTableSummary } from "@/lib/ui/parity-models";
+import { purchaseOrderLineProgress, isPurchaseOrderOverdue, purchaseOrderTableSummary, formatCurrencyAmount, type PurchaseOrderCurrency, type PurchaseOrderOverview, type PurchaseOrderTableSummary } from "@/lib/ui/parity-models";
 import { type SortState } from "@/lib/ui/table-tools";
 import styles from "./purchase-orders-section.module.css";
 import poStyles from "./purchase-order-shared.module.css";
@@ -26,6 +27,7 @@ type WorkbenchPurchaseOrder = {
   status: "draft" | "sent" | "partial" | "received" | "cancelled";
   currency: PurchaseOrderCurrency;
   expected_at?: string | null;
+  notes?: string | null;
   sent_at?: string | null;
   received_at?: string | null;
   created_at?: string;
@@ -294,6 +296,7 @@ export function WorkbenchPurchaseOrdersSection({
             <h3>{t("workbench.po.statusTitle")}</h3>
           </div>
         </div>
+        <p className="subtle-line">{t("workbench.po.summaryScope")}</p>
         <div className={`kpi-grid ${styles.kpiGrid}`}>
           <div className="kpi-card">
             <div className="kpi-top">
@@ -329,7 +332,7 @@ export function WorkbenchPurchaseOrdersSection({
                 TV
               </span>
             </div>
-            <strong>{formatCurrencyTotals(poOverview.totalValueByCurrency)}</strong>
+            <strong className={styles.currencyTotals}>{Object.entries(poOverview.totalValueByCurrency).filter(([, amount]) => amount > 0).map(([currency, amount]) => <span key={currency}>{formatCurrencyAmount(amount, currency as PurchaseOrderCurrency)}</span>)}{!Object.values(poOverview.totalValueByCurrency).some(amount => amount > 0) ? <span>{formatCurrencyAmount(0, "EUR")}</span> : null}</strong>
           </div>
         </div>
       </section>
@@ -378,6 +381,7 @@ export function WorkbenchPurchaseOrdersSection({
               ))}
             </select>
           </label>
+          {poFilterQuery || poFilterStatus !== "all" || poFilterSupplierId !== "all" ? <button type="button" className="ghost-btn" onClick={() => { onPoFilterQueryChange(""); onPoFilterStatusChange("all"); onPoFilterSupplierIdChange("all"); onPoPageChange(1); }}>{t("workbench.table.resetFilters")}</button> : null}
         </div>
       </section>
 
@@ -402,7 +406,7 @@ export function WorkbenchPurchaseOrdersSection({
             ) : null}
           </div>
         </div>
-        {(statusError || refreshRequired) && !pendingCancelPo && !formOpen ? (
+        {(statusError || refreshRequired) && !pendingCancelPo && !selectedPoDetails && !formOpen ? (
           <div>
             <p role="alert" className={poStyles.formError}>{statusError || t("workbench.po.refreshFailed")}</p>
             {mutationsBlocked ? <button type="button" disabled={busy} onClick={() => void refreshCommittedStatus(committedStatus)}>{t("workbench.po.refreshData")}</button> : null}
@@ -420,8 +424,7 @@ export function WorkbenchPurchaseOrdersSection({
                   <SortableHeader tableId="purchase-orders" sortKey="poNumber" label={t("workbench.po.number")} sortAriaLabel={sortAriaLabel(t("workbench.po.number"), "poNumber")} sortState={tableSortState} onSort={onSort} />
                   <SortableHeader tableId="purchase-orders" sortKey="supplier" label={t("workbench.po.supplier")} sortAriaLabel={sortAriaLabel(t("workbench.po.supplier"), "supplier")} sortState={tableSortState} onSort={onSort} />
                   <SortableHeader tableId="purchase-orders" sortKey="status" label={t("workbench.location.status")} sortAriaLabel={sortAriaLabel(t("workbench.location.status"), "status")} sortState={tableSortState} onSort={onSort} />
-                  <SortableHeader tableId="purchase-orders" sortKey="lines" label={t("workbench.po.lines")} sortAriaLabel={sortAriaLabel(t("workbench.po.lines"), "lines")} sortState={tableSortState} onSort={onSort} />
-                  <SortableHeader tableId="purchase-orders" sortKey="progress" label={t("workbench.po.progress")} sortAriaLabel={sortAriaLabel(t("workbench.po.progress"), "progress")} sortState={tableSortState} onSort={onSort} />
+                  <SortableHeader tableId="purchase-orders" sortKey="progress" label={t("workbench.po.lineProgress")} sortAriaLabel={sortAriaLabel(t("workbench.po.lineProgress"), "progress")} sortState={tableSortState} onSort={onSort} />
                   <SortableHeader tableId="purchase-orders" sortKey="total" label={t("workbench.snapshot.totalValue")} sortAriaLabel={sortAriaLabel(t("workbench.snapshot.totalValue"), "total")} sortState={tableSortState} onSort={onSort} />
                   <SortableHeader tableId="purchase-orders" sortKey="expected" label={t("workbench.po.expected")} sortAriaLabel={sortAriaLabel(t("workbench.po.expected"), "expected")} sortState={tableSortState} onSort={onSort} />
                   <th>
@@ -431,13 +434,14 @@ export function WorkbenchPurchaseOrdersSection({
               </thead>
               <tbody>
                 {purchaseOrderTableRows.map(({ po, summary }) => {
+                  const progress = purchaseOrderLineProgress(po);
                   const canReceive = canReceivePurchaseOrders && (po.status === "sent" || po.status === "partial");
                   const canMarkSent = canManageCatalog && po.status === "draft";
                   const canCancel = canManageCatalog && (po.status === "draft" || po.status === "sent" || po.status === "partial");
                   return (
                     <tr key={po.id} className={styles.row} title={t("workbench.po.doubleClickDetails")} onDoubleClick={() => onSelectedPoDetailsIdChange(po.id)}>
                       <td>
-                        <div className={styles.cellMain}>{po.po_number}</div>
+                        <button type="button" className={styles.orderLink} aria-label={message(locale, "workbench.po.openDetails", { number: po.po_number })} onClick={() => onSelectedPoDetailsIdChange(po.id)}>{po.po_number}</button>
                         <div className={styles.cellSubtle}>{message(locale, "workbench.po.createdOn", { date: formatDateLabel(po.created_at) })}</div>
                       </td>
                       <td>
@@ -449,19 +453,10 @@ export function WorkbenchPurchaseOrdersSection({
                         <div className={styles.cellSubtle}>{formatPoStatusDetail(po, locale)}</div>
                       </td>
                       <td>
-                        <div className={styles.cellMain}>
-                          {summary.lineCount} {summary.lineCount === 1 ? t("workbench.po.line") : t("workbench.po.linesPlural")}
-                        </div>
-                        <div className={styles.cellSubtle}>
-                          {message(locale, "workbench.po.lineSummary", { received: String(summary.totalReceived), ordered: String(summary.totalOrdered) })}
-                        </div>
-                      </td>
-                      <td>
-                        <div className={styles.cellMain}>
-                          {summary.totalReceived}/{summary.totalOrdered} ({summary.progressPercentage}%)
-                        </div>
-                        <div className="progress-track" aria-label={message(locale, "workbench.po.progressAria", { number: po.po_number })}>
-                          <span className="progress-fill" style={{ width: `${summary.progressPercentage}%` }} />
+                        <div className={styles.cellMain}>{message(locale, "workbench.po.completedLines", { complete: String(progress.completedLines), total: String(progress.totalLines) })}</div>
+                        {progress.partialLines > 0 ? <div className={styles.cellSubtle}>{message(locale, "workbench.po.partialLines", { count: String(progress.partialLines) })}</div> : null}
+                        <div className="progress-track" role="progressbar" aria-label={message(locale, "workbench.po.progressAria", { number: po.po_number })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percentage}>
+                          <span className="progress-fill" style={{ width: `${progress.percentage}%` }} />
                         </div>
                       </td>
                       <td>
@@ -469,6 +464,7 @@ export function WorkbenchPurchaseOrdersSection({
                       </td>
                       <td>
                         <div className={styles.cellMain}>{formatDateLabel(po.expected_at)}</div>
+                        {isPurchaseOrderOverdue(po) ? <span className={styles.overdue}>{t("workbench.po.overdue")}</span> : null}
                         <div className={styles.cellSubtle}>{po.expected_at ? t("workbench.po.expectedArrival") : t("workbench.po.noExpectedDate")}</div>
                       </td>
                       <td onDoubleClick={(event) => event.stopPropagation()}>
@@ -517,7 +513,7 @@ export function WorkbenchPurchaseOrdersSection({
             </table>
           </div>
         )}
-        <div className="actions">
+        {poTotalPages > 1 ? <div className="actions">
           <button type="button" disabled={busy || poPage <= 1} onClick={() => onPoPageChange((prev) => Math.max(1, prev - 1))}>
             {t("workbench.po.previous")}
           </button>
@@ -525,23 +521,15 @@ export function WorkbenchPurchaseOrdersSection({
             {t("workbench.po.next")}
           </button>
           <p className="subtle-line">{message(locale, "workbench.po.page", { page: String(poPage), total: String(poTotalPages) })}</p>
-        </div>
+        </div> : null}
       </section>
 
       {selectedPoDetails ? (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={message(locale, "workbench.po.detailsAria", { number: selectedPoDetails.po_number })}>
-          <div className={`modal-card ${poStyles.modalCard}`}>
-            <div className={`title-row ${poStyles.modalHead}`}>
-              <div>
-                <h4>{selectedPoDetails.po_number}</h4>
-                <p className={poStyles.modalSubtitle}>
-                  {selectedPoDetails.supplier?.name ?? t("workbench.po.unknownSupplier")} | {formatPoStatusDetail(selectedPoDetails, locale)}
-                </p>
-              </div>
-              <button type="button" className={`ghost-btn ${poStyles.modalClose}`} onClick={() => onSelectedPoDetailsIdChange(null)}>
-                x
-              </button>
-            </div>
+        <AccessibilityDialog title={message(locale, "workbench.po.detailsAria", { number: selectedPoDetails.po_number })} onClose={() => onSelectedPoDetailsIdChange(null)} closeLabel={t("common.close")} closeAriaLabel={t("common.close")} cardClassName={styles.detailsCard}>
+
+          <p className={poStyles.modalSubtitle}>{selectedPoDetails.supplier?.name ?? t("workbench.po.unknownSupplier")} · {formatPoStatusDetail(selectedPoDetails, locale)}</p>
+          <p className={styles.detailTotal}>{t("workbench.snapshot.totalValue")}: {formatCurrencyAmount(purchaseOrderTableSummary(selectedPoDetails, new Map()).totalAmount, selectedPoDetails.currency)}</p>
+          {selectedPoDetails.notes ? <p className={styles.notes}>{selectedPoDetails.notes}</p> : null}
             <div className={poStyles.modalBody}>
               <section className={poStyles.modalSection}>
                 <div className={poStyles.detailSummary}>
@@ -569,7 +557,7 @@ export function WorkbenchPurchaseOrdersSection({
               <section className={poStyles.modalSection}>
                 <h5>{t("workbench.po.lineItems")}</h5>
                 {selectedPoDetails.lines.length > 0 ? (
-                  <div className={poStyles.draftLinesWrap}>
+                  <div className={`${poStyles.draftLinesWrap} ${styles.detailLines}`}>
                     <table className={poStyles.linesTable}>
                       <thead>
                         <tr>
@@ -615,12 +603,18 @@ export function WorkbenchPurchaseOrdersSection({
               </section>
             </div>
             <div className={`actions ${poStyles.modalFooter}`}>
-              <button type="button" className="ghost-btn" disabled={busy} onClick={() => onSelectedPoDetailsIdChange(null)}>
-                {t("common.close")}
-              </button>
+          {statusError || refreshRequired ? <div className={styles.detailFeedback}>
+            <p role="alert" className={poStyles.formError}>{statusError || t("workbench.po.refreshFailed")}</p>
+            {mutationsBlocked ? <button type="button" disabled={busy} onClick={() => void refreshCommittedStatus(committedStatus)}>{t("workbench.po.refreshData")}</button> : null}
+          </div> : null}
+              {canManageCatalog && selectedPoDetails.status === "draft" ? <button type="button" disabled={busy || mutationsBlocked} onClick={() => void handleMarkPurchaseOrderSent(selectedPoDetails.id, selectedPoDetails.po_number)}>{t("workbench.po.markSent")}</button> : null}
+              {canReceivePurchaseOrders && (selectedPoDetails.status === "sent" || selectedPoDetails.status === "partial") && selectedPoDetails.lines.some(line => Number(line.quantity_ordered) > Number(line.quantity_received)) ? <button type="button" disabled={busy || mutationsBlocked} onClick={() => {
+                const line = selectedPoDetails.lines.find(line => Number(line.quantity_ordered) > Number(line.quantity_received));
+                onSelectedPoDetailsIdChange(null);
+                onPrepareReceivePurchaseOrder(selectedPoDetails.id, line!.id);
+              }}>{t("workbench.po.receive")}</button> : null}
             </div>
-          </div>
-        </div>
+        </AccessibilityDialog>
       ) : null}
 
       {pendingCancelPo ? (

@@ -48,6 +48,7 @@ export type CurrencyTotals = Record<PurchaseOrderCurrency, number>;
 
 export type PurchaseOrderRow = {
   id: string;
+  expected_at?: string | null;
   supplier?: { id?: string | null; name?: string | null } | null;
   status: "draft" | "sent" | "partial" | "received" | "cancelled";
   currency?: string | null;
@@ -331,6 +332,21 @@ export function expandInventoryRows(materials: MaterialRow[]): InventoryDisplayR
       location_quantity: balance.quantity
     }));
   });
+}
+
+export function purchaseOrderLineProgress(po: Pick<PurchaseOrderRow, "lines">) {
+  const lines = po.lines.filter(line => Number(line.quantity_ordered) > 0);
+  const completedLines = lines.filter(line => Math.round(Number(line.quantity_received) * 1000) >= Math.round(Number(line.quantity_ordered) * 1000)).length;
+  const partialLines = lines.filter(line => Number(line.quantity_received) > 0 && Math.round(Number(line.quantity_received) * 1000) < Math.round(Number(line.quantity_ordered) * 1000)).length;
+  return { totalLines: lines.length, completedLines, partialLines,
+    percentage: lines.length ? Math.round(completedLines / lines.length * 100) : 0 };
+}
+
+export function isPurchaseOrderOverdue(po: Pick<PurchaseOrderRow, "status" | "expected_at">, now = new Date()) {
+  if ((po.status !== "sent" && po.status !== "partial") || !po.expected_at) return false;
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const expected = po.expected_at.slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(expected) && expected < today;
 }
 
 export function purchaseOrderProgress(po: PurchaseOrderRow) {

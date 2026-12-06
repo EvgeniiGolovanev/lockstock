@@ -16,6 +16,7 @@ type AccessibilityDialogProps = {
   showCloseButton?: boolean;
   closeLabel?: string;
   closeAriaLabel?: string;
+  cardClassName?: string;
 };
 
 function isFocusable(element: HTMLElement | null): element is HTMLElement {
@@ -26,7 +27,7 @@ function isFocusable(element: HTMLElement | null): element is HTMLElement {
   return !element.hasAttribute("disabled") && element.tabIndex !== -1;
 }
 
-export function AccessibilityDialog({ title, onClose, children, showCloseButton = true, closeLabel = "Close", closeAriaLabel = "Close dialog" }: AccessibilityDialogProps) {
+export function AccessibilityDialog({ title, onClose, children, showCloseButton = true, closeLabel = "Close", closeAriaLabel = "Close dialog", cardClassName }: AccessibilityDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
@@ -91,7 +92,7 @@ export function AccessibilityDialog({ title, onClose, children, showCloseButton 
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby={titleId} ref={dialogRef}>
-      <div className="modal-card">
+      <div className={cardClassName ? `modal-card ${cardClassName}` : "modal-card"}>
         <div className="title-row">
           <h4 id={titleId}>{title}</h4>
           {showCloseButton ? <button type="button" className="ghost-btn" aria-label={closeAriaLabel} onClick={onClose} ref={closeButtonRef}>

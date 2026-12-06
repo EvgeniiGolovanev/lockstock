@@ -1,0 +1,7 @@
+@media (max-width: 640px) {
+  .workbench[data-screen="/inventory"] > .pageHeader { padding: .75rem; margin-bottom: .75rem; }
+  .workbench[data-screen="/inventory"] > .pageHeader :global(.title-row) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: .5rem; }
+  .workbench[data-screen="/inventory"] > .pageHeader h1 { font-size: 1.25rem; line-height: 1.25; margin: 0; }
+  .workbench[data-screen="/inventory"] > .pageHeader :global(.title-row) > div:first-child > p:not(:global(.subtle-line)) { display: none; }
+  .workbench[data-screen="/inventory"] > .pageHeader :global(.subtle-line) { font-size: .72rem; line-height: 1.4; margin: .4rem 0 0; }
+}

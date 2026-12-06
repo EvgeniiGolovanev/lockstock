@@ -26,5 +26,16 @@
 .rowActions { flex-wrap: wrap; }
 .row { cursor: pointer; }
 .table .row:hover td { background: #fff0e7; }
+.table .orderLink { padding: 0; border: 0; background: none; box-shadow: none; color: var(--ls-primary); font: inherit; font-weight: 700; text-align: left; text-transform: none; letter-spacing: normal; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.table .orderLink:hover { color: var(--ls-primary); background: none; }
+.overdue { display: inline-block; margin-top: .25rem; padding: .15rem .4rem; color: #8b1b24; background: #fce8ea; border-radius: 3px; font-size: .75rem; font-weight: 700; }
+.detailTotal { font-weight: 700; }
+.notes { white-space: pre-wrap; overflow-wrap: anywhere; }
+.currencyTotals { display: flex; flex-wrap: wrap; gap: .25rem .75rem; }
+.currencyTotals > span { white-space: nowrap; }
+.detailsCard { width: min(880px, 100%); }
+.detailLines { overflow-x: auto; }
+.detailLines table { min-width: 640px; }
+.detailFeedback { flex-basis: 100%; }
 
 @media (max-width: 768px) { .toolbar { grid-template-columns: 1fr; } }
