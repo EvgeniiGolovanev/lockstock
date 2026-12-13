@@ -4,8 +4,32 @@ import { onRequestError } from "@/instrumentation";
 describe("production error instrumentation", () => {
   afterEach(() => {
     delete process.env.OBSERVABILITY_ENDPOINT;
+    delete process.env.OBSERVABILITY_BEARER_TOKEN;
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it("authenticates telemetry and sends only the route template and safe metadata", async () => {
+    process.env.OBSERVABILITY_ENDPOINT = "https://monitoring.example/";
+    process.env.OBSERVABILITY_BEARER_TOKEN = "source-token";
+    const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
+    vi.stubGlobal("fetch", fetch);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await onRequestError(new Error("private error"), {
+      path: "/orders/private-order?email=private", method: "GET", headers: { cookie: "private-cookie" }
+    }, {
+      routerKind: "App Router", routePath: "/orders/[id]", routeType: "route",
+      renderSource: "server-rendering", revalidateReason: undefined
+    });
+
+    const options = fetch.mock.calls[0][1];
+    expect(options.headers.authorization).toBe("Bearer source-token");
+    expect(options.redirect).toBe("error");
+    expect(JSON.parse(options.body)).toEqual({
+      message: "LockStock server error", level: "error", correlationId: expect.stringMatching(/^obs_/),
+      route: "/orders/[id]", method: "GET", routeType: "route"
+    });
   });
 
   it("handles an unknown error type and a digest without sending raw details", async () => {

@@ -5,6 +5,7 @@ export const onRequestError: Instrumentation.onRequestError = async (error, requ
   const endpoint = process.env.OBSERVABILITY_ENDPOINT;
   if (!endpoint) return;
 
+  const token = process.env.OBSERVABILITY_BEARER_TOKEN;
   const correlationId = createCorrelationId("obs");
   const errorType = error instanceof Error ? error.name : "UnknownError";
   const digest = typeof error === "object" && error !== null && "digest" in error ? String(error.digest) : undefined;
@@ -20,19 +21,31 @@ export const onRequestError: Instrumentation.onRequestError = async (error, requ
   });
 
   try {
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (token) headers.authorization = `Bearer ${token}`;
+
+    const payload = token ? {
+      message: "LockStock server error",
+      level: "error",
+      correlationId,
+      route: context.routePath,
+      method: request.method,
+      routeType: context.routeType
+    } : {
+      correlationId,
+      error: { type: errorType, digest },
+      request: { path, method: request.method },
+      context: {
+        routerKind: context.routerKind,
+        routePath: context.routePath,
+        routeType: context.routeType
+      }
+    };
     const response = await fetch(endpoint, {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        correlationId,
-        error: { type: errorType, digest },
-        request: { path, method: request.method },
-        context: {
-          routerKind: context.routerKind,
-          routePath: context.routePath,
-          routeType: context.routeType
-        }
-      }),
+      headers,
+      body: JSON.stringify(payload),
+      redirect: token ? "error" : "follow",
       signal: AbortSignal.timeout(2_000)
     });
     if (!response.ok) throw new Error(`Observability endpoint returned HTTP ${response.status}.`);
