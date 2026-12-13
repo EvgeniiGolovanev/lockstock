@@ -40,11 +40,10 @@ payment:
 - Create the signed production webhook at
   `https://YOUR_DOMAIN/api/billing/webhook` and subscribe it to every event
   listed in `docs/billing-setup.md`.
-- Set `OBSERVABILITY_ENDPOINT` to an authenticated error-ingestion endpoint.
-  The application reports a generated correlation ID, error type and digest,
-  method, query-free path, and route metadata. It never reports request
-  headers, cookies, raw error messages, request bodies, payment data, or
-  email addresses.
+- Set `OBSERVABILITY_ENDPOINT` to the Better Stack Telemetry source URL and
+  store `OBSERVABILITY_BEARER_TOKEN` as a sensitive Vercel environment variable.
+  The authenticated transport sends a fixed error label, a correlation ID,
+  the route template, the HTTP method, and the route type.
 
 > **Warning:** The service-role key and Stripe secrets must never use a
 > `NEXT_PUBLIC_` variable or appear in browser code.
@@ -108,20 +107,74 @@ document the recovery time and data-loss window.
 
 ### Alert and incident workflow
 
-The release owner must configure the following response workflow before public
-onboarding starts.
+Use this workflow when Better Stack sends an alert or a customer reports a
+problem. Keep the primary and backup contacts available to the release owner
+and route uptime and server-error alerts to the people assigned to respond.
 
-1. Route uptime failures and error-ingestion alerts to the named incident
-   owner and escalation backup.
-2. Acknowledge a customer-impacting alert within the agreed operational target
-   and record the correlation ID, first-observed time, impact, and owner.
-3. Pause public onboarding when checkout, entitlement updates, tenant
-   isolation, or alert delivery is affected.
-4. Use the hosting-platform rollback action for application regressions.
-   Validate Stripe webhook delivery and the affected customer state before
-   declaring recovery.
-5. Restore only into a non-production project during a drill. Record the
-   recovery point, elapsed time, isolation result, gaps, and remediation owner.
+#### Monitoring signals
+
+Start with the signal that matches the symptom. Each check covers a specific
+part of the service.
+
+| Signal | What to check | Where to look |
+| --- | --- | --- |
+| Uptime alert | `/api/health` expects HTTP 200 every three minutes. A passing result confirms application liveness. Check sign-in, database access, stock writes, and billing separately. | [Better Stack uptime monitor](https://incidents.betterstack.com/team/t653449/monitors/5413928) · [Production health endpoint](https://lockstockapp.com/api/health) |
+| Server-error alert | Better Stack receives unhandled Next.js server errors. Use the event time, route template, and correlation ID to find the corresponding Vercel logs. Investigate customer reports of handled errors even when Better Stack has no alert. | [Better Stack incidents](https://incidents.betterstack.com/team/t653449/incidents) · [LockStock in Vercel](https://vercel.com/rusdevelopers-projects/lockstock) |
+| Backup freshness | The Windows task **LockStock database backup** runs at 03:17 Paris time. It signals Better Stack after GitHub accepts the encrypted archive. Better Stack emails the team if the next daily signal is more than two hours late. Compare the latest release with the last heartbeat. If the archive is missing, check the task result, Docker Desktop, and the Supabase and GitHub CLI sessions. After fixing the failure, run the task again and verify the new release and heartbeat. | [Backup heartbeat](https://incidents.betterstack.com/team/t653449/heartbeats/565536) · [Encrypted backup releases](https://github.com/rusdeveloper/lockstock-backups/releases) |
+
+#### First 10 minutes
+
+Acknowledge and assess the incident before making production changes.
+
+1. Select **Acknowledge** in Better Stack. Create an incident manually if a
+   customer report was the first signal. Record the first-observed time with
+   its time zone, the symptom, known impact, the available correlation ID, and
+   who's responding. Contact the backup responder if you need help. See the
+   [Better Stack incident workflow](https://betterstack.com/docs/uptime/working-with-incidents/).
+2. Confirm the affected operation. Open the production site and `/api/health`,
+   then check the reported scenario using a read or a test workspace. If a
+   write appeared to fail, check whether it reached the database before
+   retrying it.
+3. Check Vercel production logs around the first failure and compare the time
+   with the latest deployment. Filter by route, time, and correlation ID when
+   available. For widespread failures, check the status of the affected
+   providers. [Vercel runtime logs](https://vercel.com/docs/logs/runtime) ·
+   [Vercel status](https://www.vercel-status.com/) ·
+   [Supabase status](https://status.supabase.com/) ·
+   [Stripe status](https://status.stripe.com/)
+4. Pause public onboarding when checkout, entitlement updates, workspace
+   isolation, or alert delivery is affected. For a customer-facing incident,
+   tell affected customers which operation is impacted and when to expect the
+   next update. Keep credentials and customer records in restricted systems.
+
+#### Response by scenario
+
+Use the affected operation to select a mitigation and a recovery check.
+
+| Scenario | Response | Verify recovery |
+| --- | --- | --- |
+| Site unavailable or widespread HTTP 5xx | If a release introduced the failure, confirm that the previous deployment can use the current database schema and configuration. Then use [Vercel Instant Rollback](https://vercel.com/docs/instant-rollback). If a provider outage explains the symptoms, monitor the provider and keep affected customers updated. | Check the domain and `/api/health`, then test sign-in and the affected customer flow. |
+| Stock receipt, consumption, or transfer fails | Find the failed request in Vercel. Check whether the movement or receipt committed. If it did, refresh the data and reconcile the result. Retry the write only after confirming it didn't commit. | Run the operation in a test workspace and verify the resulting balance and movement history. Check for duplicate writes. |
+| Sign-in, invitation, or email failure | Identify the failing step with a test account. Check basic sign-in, Google OAuth, or email delivery as applicable. Compare the Vercel logs with Supabase Auth logs or the email provider's delivery status. | Complete the whole affected flow through to the intended workspace or inbox. |
+| Stripe shows a payment but the workspace lacks access | Compare the Stripe event, webhook delivery, and LockStock entitlements. Avoid asking the customer to pay again. Follow the [billing runbook](billing-setup.md) for controlled replay, and reconcile before resuming checkout. | Confirm the subscription and entitlements agree. Verify that replaying the same event leaves the billing state unchanged. |
+| Data missing or visible across workspaces | Treat this as critical. Limit the affected access or writes and preserve relevant incident evidence. For lost data, select a backup from before the incident, restore it in a separate environment, and reconcile it with the current database. Identify records written after the snapshot before making any production changes. | Check the recovered data, workspace isolation, roles, and the affected operation before restoring access. See the [backup and recovery instructions](https://github.com/rusdeveloper/lockstock-backups). |
+
+For a restore drill, use a non-production environment. Record the selected
+recovery point, elapsed time, verified isolation, gaps, and who will address
+them. Keep the incident open while affected data or access is uncertain.
+
+#### Incident closure
+
+Select **Resolve** after the affected workflow passes, the resulting data is
+reconciled, and the service stays stable through the observation window. For
+an availability incident, use three consecutive passing monitor checks as a
+starting point. For stock, billing, or permissions, verify the actual operation
+and its persisted result before closing.
+
+In the final incident comment, record the start and end times, affected
+users or operations, the cause if known, what restored service, and who owns
+the follow-up. If the cause is unknown, open a follow-up investigation. Link
+the incident to any related deployment, ticket, or recovery record.
 
 ### Evidence register
 
@@ -134,10 +187,40 @@ enabling live Stripe keys or public onboarding.
 | Deployment | Release SHA, production URL, and HTTPS redirect check | TBD | TBD | Not started | TBD |
 | Supabase | Migration state, Auth redirects, SMTP delivery result | TBD | TBD | Not started | TBD |
 | Stripe | Live price IDs, portal ID, webhook event delivery | TBD | TBD | Not started | TBD |
-| Monitoring | Uptime monitor and received error alert | TBD | TBD | Not started | TBD |
-| Recovery | Dated non-production restore-drill record | TBD | TBD | Not started | TBD |
+| Monitoring | Uptime monitor and received error alert | LockStock Better Stack team | TBD | Email delivery verified with a synthetic error | December 13 checks below |
+| Recovery | Dated non-production restore-drill record | TBD | TBD | Production logical backup restored in isolation | December 13 checks below |
 | Live acceptance | Customer-flow checklist and Stripe event IDs | TBD | TBD | Not started | TBD |
 | Go/no-go | Signed release decision and release SHA | TBD | TBD | Not started | TBD |
+
+#### Monitoring and recovery checks on December 13, 2026
+
+The Better Stack uptime monitor checks `/api/health` every three minutes and
+expects HTTP 200. This route checks application liveness. The team receives
+email for downtime. The separate Better Stack Telemetry alert started incident
+`1067506329` from a synthetic server-error event. The account owner's inbox
+received the incident email. Production error reports use a dedicated HTTPS
+source with `OBSERVABILITY_ENDPOINT` and the sensitive
+`OBSERVABILITY_BEARER_TOKEN`. This transport sends the route template, method,
+route type, correlation ID, and a fixed error label.
+
+In a disposable environment, an unhandled Next.js route error reached a
+local HTTP receiver without request credentials, query parameters, or raw
+error text. The logical dump and restore took 4.9 seconds. The drill verified
+row fingerprints in the application and Auth schemas, isolation between two
+workspaces, and restricted function privileges. The verifier removed the
+temporary environment afterward.
+
+The production Supabase backup listing returned no physical backup and
+reported PITR disabled. A separate logical backup job now writes encrypted
+archives of `public` and `auth` to a private GitHub repository. The December 13
+archive was downloaded from storage, verified against its SHA-256 digest,
+and restored in an isolated container without network access. Production and
+restored counts matched for users, workspaces, materials, movements, purchase
+orders, and audit events. A member could read their workspace's materials and
+could not read another workspace's materials or execute the public rate-limit
+function. The database restore step took under one second for this snapshot.
+End-to-end recovery time still depends on obtaining the age identity,
+preparing the recovery environment, and reconnecting the application.
 
 Use the hosting platform rollback action to return application code to the
 previous release. Apply database migrations only through the reviewed
