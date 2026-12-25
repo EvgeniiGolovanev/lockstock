@@ -5,7 +5,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
-import { normalizeDatabaseTypes } from "./database-types-core.js";
+import { compareDatabaseTypes, normalizeDatabaseTypes } from "./database-types-core.js";
 
 const require = createRequire(import.meta.url);
 const { rewriteSupabaseConfig, startWithPortRetry } = require("./verify-database-core.js");
@@ -24,6 +24,8 @@ const disposableRoot = mkdtempSync(path.join(disposableParent, "lockstock-db-ver
 const disposableSupabaseDirectory = path.join(disposableRoot, "supabase");
 const projectId = `lockstock-db-verification-${process.pid}`;
 const withAcceptance = process.argv.includes("--inventory");
+const checkTypes = process.argv.includes("--check-types");
+const writeTypes = process.argv.includes("--write-types");
 const applicationPort = withAcceptance ? await getFreePort() : undefined;
 const migrationUnderTest = "202608131200_enforce_database_authorization_entitlements.sql";
 const excludedServices = [
@@ -185,10 +187,20 @@ try {
     ["status", "--output", "json", "--workdir", disposableRoot],
     { capture: true }
   );
-  if (process.argv.includes("--write-types")) {
+  if (checkTypes || writeTypes) {
     const generated = runSupabase(["gen", "types", "--local", "--lang=typescript", "--schema", "public", "--workdir", disposableRoot], { capture: true });
-    writeFileSync(path.join(repositoryRoot, "types", "database.ts"), normalizeDatabaseTypes(generated), "utf8");
-    console.log("Generated database types from the disposable schema.");
+    const typesPath = path.join(repositoryRoot, "types", "database.ts");
+    if (checkTypes) {
+      const current = readFileSync(typesPath, "utf8");
+      if (!compareDatabaseTypes(current, generated).matches) {
+        throw new Error("types/database.ts is out of date. Run npm run db:types to refresh the generated contract.");
+      }
+      console.log("types/database.ts is in sync with the disposable Supabase schema.");
+    }
+    if (writeTypes) {
+      writeFileSync(typesPath, normalizeDatabaseTypes(generated), "utf8");
+      console.log("Generated database types from the disposable schema.");
+    }
   }
   const apiVerification = spawnSync(
     process.execPath,
@@ -237,7 +249,7 @@ try {
     console.log("Running inventory acceptance tests against the disposable application and database.");
     const inventoryVerification = spawnSync(process.execPath, [
       path.join(repositoryRoot, "node_modules", "@playwright", "test", "cli.js"),
-      "test", "--config", "playwright.inventory.config.ts", ...process.argv.slice(2).filter((arg) => !["--inventory", "--write-types"].includes(arg))
+      "test", "--config", "playwright.inventory.config.ts", ...process.argv.slice(2).filter((arg) => !["--inventory", "--check-types", "--write-types"].includes(arg))
     ], {
       cwd: repositoryRoot,
       stdio: "inherit",

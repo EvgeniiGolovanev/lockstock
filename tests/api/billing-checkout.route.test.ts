@@ -52,6 +52,7 @@ describe("POST /api/billing/checkout-session", () => {
     expect(createSession).toHaveBeenCalledWith(expect.objectContaining({
       mode: "subscription",
       customer: "cus_1",
+      customer_update: { address: "auto", name: "auto" },
       automatic_tax: { enabled: true },
       billing_address_collection: "required",
       tax_id_collection: { enabled: true },
