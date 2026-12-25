@@ -102,12 +102,11 @@ function buildSubscriptionUpdate(
   billing: OrganizationBillingRow,
   selection: NonNullable<ReturnType<typeof selectionForPriceId>>,
   eventCreated: number,
-  eventId: string,
-  overrides: Partial<Record<string, unknown>> = {}
+  eventId: string
 ) {
   const item = subscription.items.data[0];
   if (!item) throw new Error("Stripe subscription has no billable item.");
-  const status = (overrides.status as BillingStatus | undefined) ?? localStatus(subscription.status);
+  const status = localStatus(subscription.status);
   return {
     plan: selection.plan,
     billing_interval: selection.interval,
@@ -116,14 +115,15 @@ function buildSubscriptionUpdate(
     stripe_subscription_item_id: item.id,
     current_period_end: new Date(item.current_period_end * 1000).toISOString().slice(0, 10),
     cancel_at_period_end: subscription.cancel_at_period_end,
-    past_due_since: overrides.past_due_since ?? (status === "active" ? null : billing.past_due_since),
+    past_due_since: status === "past_due"
+      ? billing.past_due_since ?? stripeEventTimestamp(eventCreated)
+      : null,
     ...stripeEventUpdate(eventCreated, eventId),
     ...(billing.scheduled_plan === selection.plan && billing.scheduled_interval === selection.interval ? {
       scheduled_plan: null,
       scheduled_interval: null,
       scheduled_effective_at: null
-    } : {}),
-    ...overrides
+    } : {})
   };
 }
 
@@ -194,10 +194,7 @@ export async function markInvoiceFailed(subscriptionId: string, eventCreated: nu
     return;
   }
 
-  const update = buildSubscriptionUpdate(subscription, billing, selection, eventCreated, eventId, {
-    status: "past_due",
-    past_due_since: billing.past_due_since ?? stripeEventTimestamp(eventCreated)
-  });
+  const update = buildSubscriptionUpdate(subscription, billing, selection, eventCreated, eventId);
   await persistBillingUpdate(billing.org_id, update);
 }
 

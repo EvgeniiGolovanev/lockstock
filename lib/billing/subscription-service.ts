@@ -12,6 +12,13 @@ function subscriptionItem(subscription: Stripe.Subscription) {
   return item;
 }
 
+function prorationTiming(subscription: Stripe.Subscription, interval: BillingInterval, prorationDate: number) {
+  const stripeInterval = interval === "annual" ? "year" : "month";
+  return subscriptionItem(subscription).price.recurring?.interval === stripeInterval
+    ? { proration_date: prorationDate }
+    : { billing_cycle_anchor: "now" as const };
+}
+
 export function selectionFromSubscription(subscription: Stripe.Subscription) {
   const price = subscriptionItem(subscription).price;
   const selection = selectionForPriceId(price.id);
@@ -38,7 +45,8 @@ export async function previewPlanChange(billing: OrganizationBillingRow, targetP
     subscription: subscription.id,
     subscription_details: {
       items: [{ id: subscriptionItem(subscription).id, price: priceIdForSelection(immediate.plan, immediate.interval) }],
-      proration_date: prorationDate
+      proration_behavior: "always_invoice",
+      ...prorationTiming(subscription, immediate.interval, prorationDate)
     }
   });
   return { transition, amountDue: preview.amount_due, currency: preview.currency, prorationDate, effectiveAt: new Date().toISOString() };
@@ -54,11 +62,8 @@ export async function applyImmediateChange(
     items: [{ id: subscriptionItem(subscription).id, price: priceIdForSelection(plan, interval) }],
     payment_behavior: "pending_if_incomplete",
     proration_behavior: "always_invoice",
-    proration_date: prorationDate,
     expand: ["latest_invoice"],
-    ...(subscriptionItem(subscription).price.recurring?.interval !== (interval === "annual" ? "year" : "month")
-      ? { billing_cycle_anchor: "now" as const }
-      : {})
+    ...prorationTiming(subscription, interval, prorationDate)
   });
 }
 

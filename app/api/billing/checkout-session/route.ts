@@ -67,6 +67,7 @@ export async function POST(request: NextRequest) {
     const session = await stripe.checkout.sessions.create({
       mode: "subscription",
       customer: customerId,
+      customer_update: { address: "auto", name: "auto" },
       client_reference_id: orgId,
       line_items: [{ price: priceIdForSelection(selection.plan, selection.interval), quantity: 1 }],
       automatic_tax: { enabled: true },

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { subscriptionIdFromEventObject, shouldApplyStripeEvent, syncStripeSubscription } from "@/lib/billing/webhook-sync";
+import { markInvoiceFailed, subscriptionIdFromEventObject, shouldApplyStripeEvent, syncStripeSubscription } from "@/lib/billing/webhook-sync";
 import { getStripeClient } from "@/lib/billing/stripe";
 import { getSupabaseServiceClient } from "@/lib/supabase-service";
 import { selectionForPriceId } from "@/lib/billing/price-ids";
@@ -138,5 +138,41 @@ describe("syncStripeSubscription", () => {
     expect(errorSpy).toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
     errorSpy.mockRestore();
+  });
+
+  it.each([
+    ["declined upgrade with active subscription", markInvoiceFailed, "active", "2026-08-12T10:00:00.000Z", null],
+    ["failed renewal", markInvoiceFailed, "past_due", null, "2026-08-13T10:00:00.000Z"],
+    ["subscription update arrives before invoice failure", syncStripeSubscription, "past_due", null, "2026-08-13T10:00:00.000Z"],
+    ["renewal retry preserves the grace deadline", markInvoiceFailed, "past_due", "2026-08-12T10:00:00.000Z", "2026-08-12T10:00:00.000Z"]
+  ] as const)("reconciles %s", async (_scenario, handle, stripeStatus, pastDueSince, expectedPastDueSince) => {
+    const select = vi.fn().mockReturnValue({
+      eq: vi.fn().mockReturnValue({
+        maybeSingle: vi.fn().mockResolvedValue({
+          data: { org_id: "org-1", past_due_since: pastDueSince },
+          error: null
+        })
+      })
+    });
+    const update = vi.fn().mockReturnValue({ eq: vi.fn().mockResolvedValue({ error: null }) });
+    vi.mocked(getSupabaseServiceClient).mockReturnValue({ from: vi.fn().mockReturnValue({ select, update }) } as never);
+    vi.mocked(getStripeClient).mockReturnValue({
+      subscriptions: {
+        retrieve: vi.fn().mockResolvedValue({
+          status: stripeStatus,
+          customer: "cus_1",
+          items: { data: [{ id: "si_1", current_period_end: 1789221600, price: { id: "price_operations" } }] }
+        })
+      }
+    } as never);
+    vi.mocked(selectionForPriceId).mockReturnValue({ plan: "operations", interval: "monthly" });
+
+    await handle("sub_1", Date.parse("2026-08-13T10:00:00.000Z") / 1000, "evt_1");
+
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({
+      plan: "operations",
+      status: stripeStatus,
+      past_due_since: expectedPastDueSince
+    }));
   });
 });
